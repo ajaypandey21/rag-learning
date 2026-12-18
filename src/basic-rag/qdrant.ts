@@ -1,26 +1,46 @@
 import { createHash } from "node:crypto";
 import { QdrantClient } from "@qdrant/js-client-rest";
 import type { ParagraphChunk } from "./chunking.ts";
-import { embeddingDimensions, type EmbeddingInput } from "./embeddings.ts";
+import { embeddingDimensions } from "./embeddings.ts";
 
-export const collectionName = "basic_rag_docs_minilm";
+export const collectionName = "basic_rag_docs_gemini_embedding_001";
+
+type QdrantConnection = { url: string; apiKey: string };
+
+/** Retrieves the three closest indexed paragraphs for the question vector. */
+export async function searchChunks(vector: number[], connection: QdrantConnection): Promise<ParagraphChunk[]> {
+  const client = new QdrantClient(connection);
+  const { points } = await client.query(collectionName, {
+    query: vector,
+    limit: 3,
+    with_payload: true,
+  });
+
+  return points.flatMap(({ payload }) => {
+    const { source, paragraph, text } = payload ?? {};
+    if (typeof source === "string" && typeof paragraph === "number" && typeof text === "string") {
+      return [{ source, paragraph, text }];
+    }
+    return [];
+  });
+}
 
 /** Upserts the chunks and reads back the first stored embedding for display. */
 export async function upsertChunks(
-  chunks: { chunk: ParagraphChunk; embeddingInput: EmbeddingInput }[],
-  { url, apiKey }: { url: string; apiKey: string },
+  chunks: { chunk: ParagraphChunk; vector: number[] }[],
+  connection: QdrantConnection,
 ) {
-  const points = chunks.map(({ chunk, embeddingInput }) => ({
+  const points = chunks.map(({ chunk, vector }) => ({
     // Hash the source and paragraph number so reruns reuse the same Qdrant point ID.
     id: createHash("sha256")
       .update(JSON.stringify([chunk.source, chunk.paragraph]))
       .digest("hex")
       .slice(0, 32),
-    vector: embeddingInput,
+    vector,
     payload: chunk,
   }));
 
-  const client = new QdrantClient({ url, apiKey });
+  const client = new QdrantClient(connection);
   await ensureCollection(client);
   await client.upsert(collectionName, { wait: true, points });
 
