@@ -1,6 +1,6 @@
 import "dotenv/config";
 import { chunkDocuments } from "./chunking.ts";
-import { loadDocument } from "./documents.ts";
+import { loadDocuments } from "./documents.ts";
 import {
   createEmbeddings,
   embeddingDimensions,
@@ -8,11 +8,10 @@ import {
 } from "./embeddings.ts";
 import { collectionName, upsertChunks } from "./qdrant.ts";
 
-// Resolve the biography path relative to this module.
-const documentFile = new URL("../docs/elon-musk.txt", import.meta.url);
+const documentsDirectory = new URL("../docs/", import.meta.url);
 
-/** Loads the biography and stores its paragraph embeddings in Qdrant. */
-async function indexDocument() {
+/** Loads the source documents and stores their paragraph embeddings in Qdrant. */
+async function indexDocuments() {
   const { QDRANT_URL, QDRANT_API_KEY, GEMINI_API_KEY } = process.env;
   if (!QDRANT_URL || !QDRANT_API_KEY) {
     throw new Error("Set QDRANT_URL and QDRANT_API_KEY in .env or your shell.");
@@ -22,18 +21,16 @@ async function indexDocument() {
     throw new Error("Set GEMINI_API_KEY in .env or your shell.");
   }
 
-  console.log("[1/4] Loading the source document.");
-  const document = await loadDocument(documentFile);
-  console.log(`      Loaded Document: ${document}`);
+  console.log("[1/4] Loading text files from src/docs.");
+  const documents = await loadDocuments(documentsDirectory);
+  console.log(`      Loaded ${documents.length} text files.`);
 
-  const chunks = chunkDocuments([document]);
-  console.log("chunks", chunks);
-
+  const chunks = chunkDocuments(documents);
   if (chunks.length === 0) {
-    throw new Error(`No paragraphs found in ${document.source}.`);
+    throw new Error("No paragraphs found in the text files in src/docs.");
   }
   console.log(
-    `[2/4] Split the document into ${chunks.length} paragraph chunks.`,
+    `[2/4] Split the documents into ${chunks.length} paragraph chunks.`,
   );
 
   console.log(
@@ -55,18 +52,19 @@ async function indexDocument() {
   });
 
   console.log(
-    `Indexed ${chunks.length} paragraphs from ${document.source} into "${collectionName}".`,
+    `Indexed ${chunks.length} paragraphs into "${collectionName}".`,
   );
   if (firstEmbedding) {
+    const { source, paragraph } = chunks[0];
     console.log(
-      `Embedding for ${document.source}, paragraph ${chunks[0].paragraph} (${firstEmbedding.length} values)`,
+      `Embedding for ${source}, paragraph ${paragraph} (${firstEmbedding.length} values)`,
     );
     console.log(JSON.stringify(firstEmbedding));
   }
 }
 
 try {
-  await indexDocument();
+  await indexDocuments();
 } catch (error) {
   console.error(
     "Indexing failed.",

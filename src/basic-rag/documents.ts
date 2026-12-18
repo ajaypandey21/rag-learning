@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -13,4 +13,17 @@ export async function loadDocument(file: URL): Promise<TextDocument> {
     source: basename(fileURLToPath(file)),
     text: await readFile(file, "utf8"),
   };
+}
+
+/** Loads the text files in the given directory in filename order. */
+export async function loadDocuments(directory: URL): Promise<TextDocument[]> {
+  const entries = await readdir(directory, { withFileTypes: true });
+  const filenames = entries
+    .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".txt"))
+    .map((entry) => entry.name)
+    .sort();
+
+  return Promise.all(
+    filenames.map((filename) => loadDocument(new URL(encodeURIComponent(filename), directory))),
+  );
 }
